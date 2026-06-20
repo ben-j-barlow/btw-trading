@@ -1,0 +1,21 @@
+[project]
+name = "btc-trading-bot"
+version = "0.1.0"
+description = "Bitcoin grid trading engine with Avellaneda-Stoikov inventory skew and a backtest/validation framework"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "ccxt>=4.5.59",
+    "numpy>=2.4.6",
+    "plotly>=6.8.0",
+    "polars>=1.41.2",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

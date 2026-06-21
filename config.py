@@ -43,6 +43,17 @@ class GridConfig:
     fee_rate: float = 0.001            # 0.1% taker fee per side
     slippage_bps: float = 1.0          # adverse slippage applied to each fill (bps)
 
+    # --- Fill model ---
+    # "touch": a resting order fills the moment a candle's range reaches its price (+ adverse
+    #          slippage, taker fee). Optimistic upper bound -- assumes you are always filled.
+    # "pessimistic": the candle must trade *through* the limit by ``fill_through_bps`` before
+    #          it fills (a deterministic proxy for queue position / no-fill risk); fills land
+    #          at the limit price (no adverse slippage -- you are the maker) and pay
+    #          ``maker_fee_rate``. Use this for the live-readiness scorecard.
+    fill_model: str = "touch"          # "touch" | "pessimistic"
+    fill_through_bps: float = 2.0      # pessimistic: required trade-through past the limit
+    maker_fee_rate: float = 0.0002     # pessimistic: maker fee per side (grid orders rest)
+
     # --- Rebalancing ---
     rebalance_threshold: float = 0.02   # recentre grid if |mid - centre|/centre > this
 

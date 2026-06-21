@@ -127,6 +127,55 @@ def build_sweep_report(sweep_df: pl.DataFrame, x: str, y: str, z: str,
     return out_path
 
 
+def build_scorecard_report(scorecard, out_path: str | Path) -> Path:
+    """Render the Trading Readiness Scorecard as a coloured table + verdict banner."""
+    def _mark(p):
+        return "PASS" if p is True else ("FAIL" if p is False else "n/a")
+
+    rows = scorecard.rows
+    colours = {True: "#dcfce7", False: "#fee2e2", None: "#f3f4f6"}
+    row_fill = [colours[r.passed] for r in rows]
+    verdict_colour = {"GO": "#16a34a", "CONTINGENT": "#d97706", "NO-GO": "#dc2626"}.get(
+        scorecard.verdict, "#6b7280"
+    )
+
+    table = go.Table(
+        columnwidth=[24, 90, 60, 60, 50, 24, 40],
+        header=dict(
+            values=["#", "metric", "source", "threshold", "value", "gate", "result"],
+            fill_color="#1f2937", font=dict(color="white"), align="left",
+        ),
+        cells=dict(
+            values=[
+                [r.n for r in rows],
+                [r.metric for r in rows],
+                [r.source for r in rows],
+                [r.threshold for r in rows],
+                [_fmt(r.value) for r in rows],
+                ["G" if r.gate else "" for r in rows],
+                [_mark(r.passed) for r in rows],
+            ],
+            fill_color=[row_fill],
+            align="left",
+        ),
+    )
+    fig = go.Figure(data=[table])
+    note = "; ".join(scorecard.notes) if scorecard.notes else ""
+    fig.update_layout(
+        height=120 + 26 * len(rows),
+        template="plotly_white",
+        title_text=(
+            f"<b>VERDICT: <span style='color:{verdict_colour}'>{scorecard.verdict}</span></b>"
+            f"  ({scorecard.n_passed}/{len(rows)} passed, source: {scorecard.data_source})"
+            + (f"<br><sub>{note}</sub>" if note else "")
+        ),
+    )
+    out_path = Path(out_path)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.write_html(out_path, include_plotlyjs="cdn")
+    return out_path
+
+
 def build_montecarlo_report(samples: pl.DataFrame, out_path: str | Path,
                             title: str = "Monte Carlo bootstrap") -> Path:
     """Distribution histograms for each bootstrapped metric."""

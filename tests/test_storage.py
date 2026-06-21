@@ -29,3 +29,18 @@ def test_save_and_load_round_trip(small_df, tmp_path, monkeypatch):
     # registry index sees the run
     board = registry.compare_runs(["total_return_pct"])
     assert run_id in board["run_id"].to_list()
+
+
+def test_save_summary_round_trip(small_df, tmp_path, monkeypatch):
+    """Non-run study kinds persist a registry row + JSON without per-bar Parquet logs."""
+    monkeypatch.setattr(registry, "RUNS_DIR", tmp_path / "runs")
+    cfg = GridConfig()
+    summary = {"frac_oos_profitable": 0.8, "mean_oos_sharpe": 1.2}
+    run_id = registry.save_summary(cfg, small_df, summary, "ccxt:BTC/USDT", kind="walkforward")
+
+    board = registry.list_runs(kind="walkforward")
+    assert run_id in board["run_id"].to_list()
+    row = board.filter(board["run_id"] == run_id).row(0, named=True)
+    assert row["data_source"] == "ccxt:BTC/USDT"
+    import json
+    assert json.loads(row["metrics_json"])["frac_oos_profitable"] == 0.8

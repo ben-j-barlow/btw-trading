@@ -4,13 +4,16 @@ Layout::
 
     runs/
       registry.db                  # SQLite index: one row per run (config + metrics)
-      <run_id>/
-        config.json
-        metrics.json
-        meta.json                  # fingerprint: data/config hashes, seed, versions
-        state_log.parquet
-        trade_log.parquet
-        report.html                # written by report.report
+      {kind}/                      # subdirectories per run type
+        {run_id}/
+          config.json (if applicable to kind)
+          metrics.json (if applicable)
+          meta.json (if applicable)
+          state_log.parquet (run only)
+          trade_log.parquet (run only)
+          sweep.parquet (sweep only)
+          mc_samples.parquet (montecarlo only)
+          report.html
 
 The SQLite index lets you rank/compare runs without touching the Parquet logs; the
 Parquet files hold the heavy time series for deep-dive analysis.
@@ -56,9 +59,9 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
-def make_run_id(config: GridConfig, kind: str = "run") -> str:
+def make_run_id(config: GridConfig) -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-    return f"{stamp}_{kind}_{config_hash(config)[:8]}"
+    return f"{stamp}_{config_hash(config)[:8]}"
 
 
 def save_run(
@@ -72,17 +75,17 @@ def save_run(
     fingerprint: RunFingerprint | None = None,
 ) -> str:
     """Persist a run (folder + parquet logs + registry row). Returns the run_id."""
-    run_id = make_run_id(config, kind)
-    run_dir = RUNS_DIR / run_id
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_id = make_run_id(config)
+    run_dir_path = run_dir(run_id, kind)
+    run_dir_path.mkdir(parents=True, exist_ok=True)
 
     fp = fingerprint or make_fingerprint(config, df, data_source)
 
-    (run_dir / "config.json").write_text(json.dumps(config.to_dict(), indent=2))
-    (run_dir / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
-    (run_dir / "meta.json").write_text(json.dumps(fp.to_dict(), indent=2))
-    state_log.write_parquet(run_dir / "state_log.parquet")
-    trade_log.write_parquet(run_dir / "trade_log.parquet")
+    (run_dir_path / "config.json").write_text(json.dumps(config.to_dict(), indent=2))
+    (run_dir_path / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
+    (run_dir_path / "meta.json").write_text(json.dumps(fp.to_dict(), indent=2))
+    state_log.write_parquet(run_dir_path / "state_log.parquet")
+    trade_log.write_parquet(run_dir_path / "trade_log.parquet")
 
     with _connect() as conn:
         conn.execute(
@@ -101,15 +104,79 @@ def save_run(
     return run_id
 
 
-def run_dir(run_id: str) -> Path:
-    return RUNS_DIR / run_id
+def save_summary(
+    config: GridConfig,
+    df: pl.DataFrame,
+    metrics: dict,
+    data_source: str,
+    kind: str,
+    fingerprint: RunFingerprint | None = None,
+) -> str:
+    """Persist a study summary (registry row + metrics/meta JSON, no per-bar Parquet logs).
+
+    Used by the non-``run`` study kinds (sweep, walkforward, montecarlo, stress, significance)
+    so the readiness scorecard can read every stage back from one index. Shares the data
+    fingerprint with the headline run, which lets the scorecard group stages by ``data_hash``.
+    Returns the run_id.
+    """
+    run_id = make_run_id(config)
+    d = run_dir(run_id, kind)
+    d.mkdir(parents=True, exist_ok=True)
+    fp = fingerprint or make_fingerprint(config, df, data_source)
+
+    (d / "config.json").write_text(json.dumps(config.to_dict(), indent=2))
+    (d / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
+    (d / "meta.json").write_text(json.dumps(fp.to_dict(), indent=2))
+
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO runs VALUES (?,?,?,?,?,?,?,?)",
+            (
+                run_id,
+                datetime.now(timezone.utc).isoformat(),
+                kind,
+                fp.config_hash,
+                fp.data_hash,
+                data_source,
+                json.dumps(config.to_dict()),
+                json.dumps(metrics, default=str),
+            ),
+        )
+    return run_id
 
 
-def load_run(run_id: str) -> dict:
+def save_scorecard(metrics: dict, data_source: str, data_hash: str) -> str:
+    """Persist a scorecard verdict (registry row + JSON). Not tied to one config/data frame."""
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S") + "_scorecard"
+    d = run_dir(run_id, "scorecard")
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "metrics.json").write_text(json.dumps(metrics, indent=2, default=str))
+    with _connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO runs VALUES (?,?,?,?,?,?,?,?)",
+            (
+                run_id,
+                datetime.now(timezone.utc).isoformat(),
+                "scorecard",
+                "scorecard",
+                data_hash or "",
+                data_source or "",
+                "{}",
+                json.dumps(metrics, default=str),
+            ),
+        )
+    return run_id
+
+
+def run_dir(run_id: str, kind: str = "run") -> Path:
+    return RUNS_DIR / kind / run_id
+
+
+def load_run(run_id: str, kind: str = "run") -> dict:
     """Load a persisted run's config, metrics, meta, and Parquet logs."""
-    d = run_dir(run_id)
+    d = run_dir(run_id, kind)
     if not d.exists():
-        raise FileNotFoundError(f"no such run: {run_id}")
+        raise FileNotFoundError(f"no such run: {run_id} (kind={kind})")
     return {
         "run_id": run_id,
         "config": GridConfig.from_dict(json.loads((d / "config.json").read_text())),

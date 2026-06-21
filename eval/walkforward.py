@@ -87,10 +87,17 @@ def run_walkforward(
     folds = pl.DataFrame(records)
     if folds.is_empty():
         return WalkForwardResult(folds=folds, oos_summary={})
+    mean_oos_return = float(folds["oos_total_return_pct"].mean())
+    mean_is_metric = float(folds["is_metric"].mean())
+    # OOS/IS decay: how much of the in-sample edge survives out-of-sample. Only meaningful
+    # when the in-sample edge is positive; otherwise the ratio is uninformative -> None.
+    decay = mean_oos_return / mean_is_metric if mean_is_metric > 0 else None
     oos_summary = {
-        "mean_oos_return_pct": float(folds["oos_total_return_pct"].mean()),
+        "mean_oos_return_pct": mean_oos_return,
         "mean_oos_sharpe": float(folds["oos_sharpe"].mean()),
         "worst_oos_return_pct": float(folds["oos_total_return_pct"].min()),
         "frac_oos_profitable": float((folds["oos_total_return_pct"] > 0).mean()),
+        "mean_is_metric": mean_is_metric,
+        "oos_is_decay_ratio": decay,
     }
     return WalkForwardResult(folds=folds, oos_summary=oos_summary)

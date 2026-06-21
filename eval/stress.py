@@ -93,8 +93,35 @@ def cost_sensitivity(
             {
                 "fee_rate": fee,
                 "total_return_pct": m["total_return_pct"],
+                "buy_hold_return_pct": m["buy_hold_return_pct"],
+                "excess_return_pct": m["excess_return_pct"],
                 "total_fees_usd": m["total_fees_usd"],
                 "n_round_trips": m["n_round_trips"],
             }
         )
     return pl.DataFrame(records)
+
+
+def breakeven_fee(
+    df: pl.DataFrame,
+    config: GridConfig,
+    fee_rates: list[float] | None = None,
+) -> float:
+    """Fee level at which excess return (vs buy-and-hold) crosses zero.
+
+    Returns ``inf`` if the edge survives every tested fee, ``0.0`` if it's already gone at
+    the lowest fee, else a linear interpolation of the zero-crossing between bracketing fees.
+    Higher is safer: it is the cost head-room above the fee you actually pay.
+    """
+    fee_rates = sorted(fee_rates or [0.0, 0.0005, 0.001, 0.002, 0.004])
+    table = cost_sensitivity(df, config, fee_rates=fee_rates).sort("fee_rate")
+    fees = table["fee_rate"].to_list()
+    excess = table["excess_return_pct"].to_list()
+    if excess[0] <= 0:
+        return 0.0
+    for i in range(1, len(fees)):
+        if excess[i] <= 0:
+            # Linear interpolation between the last profitable and first unprofitable fee.
+            f0, f1, e0, e1 = fees[i - 1], fees[i], excess[i - 1], excess[i]
+            return float(f0 + (f1 - f0) * e0 / (e0 - e1))
+    return float("inf")

@@ -13,3 +13,6 @@ wheels/
 runs/
 data/
 *.db
+
+# AgentOps session artifacts (auto-added by ao init)
+/.agents/

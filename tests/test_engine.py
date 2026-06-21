@@ -61,3 +61,31 @@ def test_starts_flat():
     res = run_backtest(df, cfg)
     assert res.state_log["btc"][0] == 0.0
     assert res.state_log["cash"][0] == cfg.total_cash
+
+
+def _flat_series(n=200, price=60_000.0):
+    """Constant price -> realised vol collapses below any sane floor."""
+    ts = [datetime(2024, 1, 1) + timedelta(minutes=i) for i in range(n)]
+    col = np.full(n, price)
+    return pl.DataFrame(
+        {"timestamp": ts, "open": col, "high": col, "low": col, "close": col,
+         "volume": np.ones(n)}
+    )
+
+
+def test_no_orders_while_below_vol_floor():
+    """Vol filter: a dead (zero-vol) market must suspend quoting and place no orders."""
+    cfg = GridConfig(vol_window_mins=5, vol_floor=0.05)
+    res = run_backtest(_flat_series(), cfg)
+    assert res.trade_log.height == 0
+    assert res.n_filled == 0
+    assert not any(res.state_log["quoting"].to_list())
+
+
+def test_accounting_identity_holds_every_bar():
+    """equity == cash + btc*mid on every logged bar (no value created from nothing)."""
+    cfg = GridConfig(vol_floor=0.0, vol_window_mins=5, n_levels=5, delta=0.01,
+                     rebalance_threshold=0.01)
+    sl = run_backtest(_v_shape(), cfg).state_log
+    resid = (sl["equity"] - (sl["cash"] + sl["btc"] * sl["mid"])).abs()
+    assert float(resid.max()) < 1e-6

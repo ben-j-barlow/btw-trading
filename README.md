@@ -19,11 +19,13 @@ check in `engine/engine.py`).
 
 ```bash
 uv run python main.py run            # single backtest (synthetic data, offline)
-uv run python main.py run --source ccxt --bars 10080   # real Binance 1m data (cached)
-uv run python main.py sweep          # parameter robustness heatmap
-uv run python main.py walkforward    # rolling out-of-sample evaluation
+uv run python main.py run --source ccxt --bars 10080 --fill-model pessimistic  # real, maker fills
+uv run python main.py sweep          # parameter robustness heatmap + summary
+uv run python main.py walkforward    # rolling out-of-sample evaluation (G1)
 uv run python main.py montecarlo     # bootstrap outcome distribution + CIs
-uv run python main.py stress         # regime slices, crash injection, cost sensitivity
+uv run python main.py significance   # Deflated Sharpe vs data-snooping benchmark (G2)
+uv run python main.py stress         # regime slices, crash injection, cost/breakeven
+uv run python main.py scorecard      # aggregate the ladder -> GO / CONTINGENT / NO-GO verdict
 uv run python main.py compare        # cross-run leaderboard from the registry
 uv run pytest -q                     # test suite
 ```
@@ -41,6 +43,10 @@ Parquet logs, interactive `report.html`) and indexes the run in `runs/registry.d
   (in low vol, fee drag exceeds grid profit).
 - **Sizing** — uniform tranche `cash/(2n)`, or optional Kelly-fractional
   `remaining·f·decay^k` (`--kelly`).
+- **Fill model** — `touch` (default; fills on any price touch, taker fee — optimistic) or
+  `pessimistic` (`--fill-model pessimistic`: price must trade *through* the limit by
+  `fill_through_bps`, fills at the limit with a `maker_fee_rate`). Gate live-readiness on the
+  pessimistic model.
 
 All parameters live in `config.py` (`GridConfig`). The strategy starts **flat**
 (100% cash, long-only): sell levels activate only once dips have built inventory.
